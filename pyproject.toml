@@ -1,0 +1,19 @@
+[project]
+name = "voice"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "NampallySantoshKumar", email = "nampally.santoshkumar@getinsured.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "google-genai>=3.8.0",
+]
+
+[project.scripts]
+voice = "voice:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
