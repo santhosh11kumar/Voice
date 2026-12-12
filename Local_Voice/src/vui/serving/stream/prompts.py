@@ -152,6 +152,22 @@ def build_memory_context(srv) -> str:
     )
 
 
+def build_system_prompt(srv, base_prompt: str | None = None) -> str:
+    """Assemble the effective system prompt with memories and voice-notes grounding."""
+    from vui.serving.stream.voice_notes import build_voice_notes_context
+
+    sys_prompt = base_prompt or srv.session.soul
+    only_mode = bool(getattr(srv, "_voice_notes_only", False))
+    if not only_mode:
+        mem_ctx = build_memory_context(srv)
+        if mem_ctx:
+            sys_prompt = sys_prompt + "\n\n" + mem_ctx
+    notes_ctx = build_voice_notes_context(srv)
+    if notes_ctx:
+        sys_prompt = sys_prompt + "\n\n" + notes_ctx
+    return sys_prompt
+
+
 async def probe_task_server(timeout: float = 1.0) -> bool:
     """Return True iff the task server at TASK_SERVER_URL answers quickly.
 

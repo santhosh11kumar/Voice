@@ -60,13 +60,45 @@ def _to_wav_bytes(audio: torch.Tensor, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
+def _decode_audio_pyav(audio_bytes: bytes) -> tuple[np.ndarray, np.ndarray]:
+    """Decode arbitrary container/codec (m4a, mp4, aac, webm, mp3, ogg, wav, ...) via PyAV."""
+    import av
+    from av.audio.resampler import AudioResampler
+
+    resamp_16k = AudioResampler(format="flt", layout="mono", rate=16000)
+    resamp_24k = AudioResampler(format="flt", layout="mono", rate=24000)
+    chunks_16k: list[np.ndarray] = []
+    chunks_24k: list[np.ndarray] = []
+
+    with av.open(io.BytesIO(audio_bytes)) as container:
+        audio_stream = next((s for s in container.streams if s.type == "audio"), None)
+        if audio_stream is None:
+            raise ValueError("no audio stream found")
+        for frame in container.decode(audio_stream):
+            for out in resamp_16k.resample(frame):
+                chunks_16k.append(out.to_ndarray().reshape(-1).astype(np.float32))
+            for out in resamp_24k.resample(frame):
+                chunks_24k.append(out.to_ndarray().reshape(-1).astype(np.float32))
+        for out in resamp_16k.resample(None):
+            chunks_16k.append(out.to_ndarray().reshape(-1).astype(np.float32))
+        for out in resamp_24k.resample(None):
+            chunks_24k.append(out.to_ndarray().reshape(-1).astype(np.float32))
+
+    if not chunks_16k:
+        raise ValueError("decoded audio is empty")
+    return np.concatenate(chunks_16k), np.concatenate(chunks_24k)
+
+
 def _decode_audio(audio_bytes: bytes) -> tuple[np.ndarray, np.ndarray]:
     """bytes → (audio_16k, audio_24k) float32 mono numpy arrays."""
-    wav, sr = torchaudio.load(io.BytesIO(audio_bytes))
-    wav = wav.mean(0)
-    a16 = torchaudio.functional.resample(wav, sr, 16000).numpy().astype(np.float32)
-    a24 = torchaudio.functional.resample(wav, sr, 24000).numpy().astype(np.float32)
-    return a16, a24
+    try:
+        wav, sr = torchaudio.load(io.BytesIO(audio_bytes))
+        wav = wav.mean(0)
+        a16 = torchaudio.functional.resample(wav, sr, 16000).numpy().astype(np.float32)
+        a24 = torchaudio.functional.resample(wav, sr, 24000).numpy().astype(np.float32)
+        return a16, a24
+    except Exception:
+        return _decode_audio_pyav(audio_bytes)
 
 
 async def _encode_audio(server, a24: np.ndarray):
@@ -136,10 +168,11 @@ async def _llm_reply(server, user_text: str) -> str:
     """
     import httpx
 
+    from vui.serving.stream.prompts import build_system_prompt
     from vui.serving.stream.server import OLLAMA_URL
 
     conv = list(server.session.conversation) + [{"role": "user", "content": user_text}]
-    messages = [{"role": "system", "content": server.session.soul}] + conv
+    messages = [{"role": "system", "content": build_system_prompt(server)}] + conv
     async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.post(
             f"{OLLAMA_URL}/api/chat",

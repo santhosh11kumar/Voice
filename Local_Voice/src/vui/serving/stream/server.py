@@ -476,6 +476,12 @@ class StreamServer:
         memories.seed_geo_memory(self._memories_store)
         self._memories: list[str] = memories.memories_to_strings(self._memories_store)
 
+        from vui.serving.stream.voice_notes import load_voice_notes
+
+        self._voice_notes: list[dict]
+        self._voice_notes_only: bool
+        self._voice_notes, self._voice_notes_only = load_voice_notes()
+
         from vui.serving.stream.thoughts import ThoughtsStream
 
         self._thoughts = ThoughtsStream(self)
@@ -925,8 +931,10 @@ class StreamServer:
         )
 
         from vui.serving.stream.voice_note_routes import register_voice_note_routes
+        from vui.serving.stream.voice_notes import register_voice_notes_routes
 
         register_voice_note_routes(app, self)
+        register_voice_notes_routes(app, self)
 
         from vui.assistant.api_routes import register_assistant_routes
         from vui.assistant.conversation import ConversationManager

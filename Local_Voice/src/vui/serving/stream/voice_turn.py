@@ -129,13 +129,10 @@ async def _spec_stream_reply(srv: StreamServer, partial_text: str):
     final transcript matches.
     """
     from vui.serving.stream.llm_backend import get_backend
-    from vui.serving.stream.prompts import build_memory_context
+    from vui.serving.stream.prompts import build_system_prompt
 
     t0 = time.monotonic()
-    sys_prompt = srv.session.soul
-    mem_ctx = build_memory_context(srv)
-    if mem_ctx:
-        sys_prompt = sys_prompt + "\n\n" + mem_ctx
+    sys_prompt = build_system_prompt(srv)
     messages = (
         [{"role": "system", "content": sys_prompt}]
         + recent_conversation(srv)
@@ -192,12 +189,9 @@ async def llm_speculative_prefill(srv: StreamServer, partial_text: str):
         # KV cache for the system prefix doesn't miss on the real call
         # and re-prefill the entire conversation from scratch.
         from vui.serving.stream.llm_backend import get_backend
-        from vui.serving.stream.prompts import build_memory_context
+        from vui.serving.stream.prompts import build_system_prompt
 
-        sys_prompt = srv.session.soul
-        mem_ctx = build_memory_context(srv)
-        if mem_ctx:
-            sys_prompt = sys_prompt + "\n\n" + mem_ctx
+        sys_prompt = build_system_prompt(srv)
         messages = (
             [{"role": "system", "content": sys_prompt}]
             + recent_conversation(srv)
@@ -448,12 +442,9 @@ async def _voice_respond_body(
         chunk_carry = ""
         t_llm_start = time.monotonic()
         chunk_w = int(srv.session.settings.get("chunk_words", 20))
-        from vui.serving.stream.prompts import build_memory_context
+        from vui.serving.stream.prompts import build_system_prompt
 
-        mem_ctx = build_memory_context(srv)
-        sys_prompt = srv.session.soul
-        if mem_ctx:
-            sys_prompt = sys_prompt + "\n\n" + mem_ctx
+        sys_prompt = build_system_prompt(srv)
         conv = recent_conversation(srv)
         llm_stats: dict = {}
 
@@ -907,12 +898,9 @@ async def stream_llm_to_tts(
 
     full_reply = []
     try:
-        from vui.serving.stream.prompts import build_memory_context
+        from vui.serving.stream.prompts import build_system_prompt
 
-        mem_ctx = build_memory_context(srv)
-        effective_prompt = system_prompt or srv.session.soul
-        if mem_ctx:
-            effective_prompt = effective_prompt + "\n\n" + mem_ctx
+        effective_prompt = build_system_prompt(srv, base_prompt=system_prompt)
         conv = list(conversation)
         chunk_w = int(srv.session.settings.get("chunk_words", 20))
         llm_stats: dict = {}

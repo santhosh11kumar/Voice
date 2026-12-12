@@ -216,6 +216,23 @@ body.viz-only #viz-exit-btn { display: block; }
     <audio id="prompt-player" controls style="display:none;margin-top:6px;width:100%;height:32px;"></audio>
 </div>
 
+<div class="section" id="voice-notes-section">
+    <div class="section-header">
+        <label style="margin-bottom:0;">Voice Notes</label>
+        <span class="section-clear" id="voice-notes-clear" onclick="clearAllVoiceNotes()" style="display:none;">clear all</span>
+    </div>
+    <div class="prompt-row" style="margin-top:8px;">
+        <input type="file" id="voice-notes-file" accept="audio/*" multiple style="display:none">
+        <button class="upload-btn" onclick="document.getElementById('voice-notes-file').click()" title="Upload one or more voice note audio files to transcribe and ground answers on">Upload Voice Notes</button>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;color:#e0e0e0;cursor:pointer;font-size:0.85em;" title="When enabled, the assistant responds using ONLY the uploaded voice notes and ignores outside knowledge">
+            <input type="checkbox" id="voice-notes-only-toggle" onchange="toggleVoiceNotesOnly(this.checked)">
+            Respond using ONLY voice notes
+        </label>
+    </div>
+    <div id="voice-notes-status" style="font-size:0.8em;color:#888;margin-top:6px;"></div>
+    <div id="voice-notes-list" style="font-size:0.85em;color:#ccc;margin-top:6px;"></div>
+</div>
+
 <div class="section">
     <div style="display:flex;gap:6px;align-items:center;">
         <button class="talk-btn" id="talk-btn" style="flex:1;" disabled title="Press and hold (or hold space) to keep the floor — VAD won't endpoint while held, so a thinking pause won't cut off your turn">Connecting...</button>
@@ -1438,6 +1455,104 @@ async function clearAllTasks() {
     } catch (e) { console.warn('clear tasks error:', e); }
 }
 
+function renderVoiceNotes(notes, voiceNotesOnly) {
+    const toggle = document.getElementById('voice-notes-only-toggle');
+    if (toggle) toggle.checked = !!voiceNotesOnly;
+    const clearBtn = document.getElementById('voice-notes-clear');
+    if (clearBtn) clearBtn.style.display = notes.length ? '' : 'none';
+    const list = document.getElementById('voice-notes-list');
+    if (!list) return;
+    if (!notes.length) {
+        list.innerHTML = '<div style="color:#666;font-size:0.85em;">No voice notes uploaded yet.</div>';
+        return;
+    }
+    list.innerHTML = notes.map(n =>
+        '<div class="memory-item">'
+        + '<span class="memory-text"><strong>' + esc(n.filename || 'note') + '</strong>'
+        + (n.duration_sec ? ' <span style="color:#666;">(' + esc(String(n.duration_sec)) + 's)</span>' : '')
+        + ': ' + esc(n.transcript || '') + '</span>'
+        + '<span class="memory-delete" title="Delete voice note" onclick="deleteVoiceNote(\'' + esc(n.id) + '\')">&times;</span>'
+        + '</div>'
+    ).join('');
+}
+
+async function loadVoiceNotes() {
+    try {
+        const r = await fetch('/voice-notes');
+        if (!r.ok) return;
+        const data = await r.json();
+        renderVoiceNotes(data.notes || [], data.voice_notes_only);
+    } catch (e) { console.warn('load voice notes error:', e); }
+}
+
+async function uploadVoiceNotes(files) {
+    if (!files || !files.length) return;
+    const status = document.getElementById('voice-notes-status');
+    status.textContent = 'Listening to ' + files.length + ' voice note(s)...';
+    const fd = new FormData();
+    for (const f of files) fd.append('audio', f);
+    try {
+        const r = await fetch('/voice-notes/upload', {method: 'POST', body: fd});
+        const data = await r.json();
+        if (!r.ok) {
+            status.textContent = 'Upload failed: ' + (data.error || r.status);
+            return;
+        }
+        const addedCount = (data.added || []).length;
+        const errCount = (data.errors || []).length;
+        status.textContent = 'Transcribed ' + addedCount + ' voice note(s)' + (errCount ? ' (' + errCount + ' failed)' : '') + '.';
+        renderVoiceNotes(data.notes || [], data.voice_notes_only);
+    } catch (e) {
+        status.textContent = 'Upload error: ' + e.message;
+    }
+}
+
+async function toggleVoiceNotesOnly(enabled) {
+    const status = document.getElementById('voice-notes-status');
+    try {
+        const r = await fetch('/voice-notes/mode', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({voice_notes_only: !!enabled}),
+        });
+        if (!r.ok) {
+            status.textContent = 'Failed to update mode';
+            return;
+        }
+        status.textContent = enabled
+            ? 'Voice-notes-only mode ON: responses will use only uploaded voice notes.'
+            : 'Voice-notes-only mode OFF.';
+    } catch (e) {
+        status.textContent = 'Mode update error: ' + e.message;
+    }
+}
+
+async function deleteVoiceNote(id) {
+    try {
+        const r = await fetch('/voice-notes/' + encodeURIComponent(id), {method: 'DELETE'});
+        if (!r.ok) return;
+        const data = await r.json();
+        renderVoiceNotes(data.notes || [], data.voice_notes_only);
+    } catch (e) { console.warn('delete voice note error:', e); }
+}
+
+async function clearAllVoiceNotes() {
+    if (!confirm('Delete all uploaded voice notes?')) return;
+    try {
+        const r = await fetch('/voice-notes/clear', {method: 'POST'});
+        if (!r.ok) return;
+        const data = await r.json();
+        renderVoiceNotes(data.notes || [], data.voice_notes_only);
+        document.getElementById('voice-notes-status').textContent = 'Cleared all voice notes.';
+    } catch (e) { console.warn('clear voice notes error:', e); }
+}
+
+document.getElementById('voice-notes-file').addEventListener('change', (e) => {
+    uploadVoiceNotes(e.target.files);
+    e.target.value = '';
+});
+
+loadVoiceNotes();
 init();
 </script>
 </body>
