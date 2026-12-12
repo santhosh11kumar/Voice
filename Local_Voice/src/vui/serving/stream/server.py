@@ -928,6 +928,12 @@ class StreamServer:
 
         register_voice_note_routes(app, self)
 
+        from vui.assistant.api_routes import register_assistant_routes
+        from vui.assistant.conversation import ConversationManager
+
+        self.assistant = ConversationManager()
+        register_assistant_routes(app, self.assistant)
+
         runner = web.AppRunner(app)
         await runner.setup()
         http_port = int(os.environ.get("VUI_HTTP_PORT", "8080"))
